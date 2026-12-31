@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""CLI entry point. The optional zsh function only handles command line insertion."""
+import argparse
+import fcntl
+import subprocess
+import os
+import stat
+import sys
+
+sys.dont_write_bytecode = True
+import engine as e
+
+HELP = """examples:
+  search 'rdma ext:org size:>1M'       find paths relative to the starting directory
+  search -d ~/MyWiki -c '"CNP notification" !test'
+  search -c -r 'timeout|retry'         raw ripgrep regex
+  find . -type f -print0 | search -0 -c timeout
+
+query:
+  space AND  | OR  ! NOT  "..." phrase  (AND binds tighter than OR)
+  name:  path:  ext:  type:f/d/l  size:>1M  mtime:<7d  atime:>=3h
+  Regex treats the whole query as a pattern. Quote shell arguments containing
+  spaces or operators. Use -- before a query starting with a dash.
+
+keys:
+  Esc normal   i insert   Ctrl-R mode    j/k or Ctrl-J/K move   gg/G first/last
+  Tab select   / refine   c convert      H/L back/forward       R refresh root
+  Enter read   ]q/[q next/previous in Neovim   q resume from Neovim
+  p preview    Ctrl-N/P scroll preview   y copy   ! shell   a agent   q quit
+  ? help       Ctrl-C quit               Ctrl-U clear input
+
+limits:
+  Content skips files >10 MiB and lines >4 KiB. Up to 10,000 hits or 32 MiB.
+  Fuzzy searches at most 100,000 source lines. Partial results are marked.
+"""
+
+
+def options():
+    ap = argparse.ArgumentParser(prog='search', description='Search files or text. Default: File · Fuzzy · Smart Case.',
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=HELP)
+    ap.add_argument('-d', '--dir', default='.', help='search root (default: current directory)')
+    def switches(dest, default, flags):
+        group = ap.add_mutually_exclusive_group()
+        ap.set_defaults(**{dest: default})
+        for names, value in flags:
+            group.add_argument(*names.split(), dest=dest, action='store_const', const=value,
+                               help=value + (' (default)' if value == default else ''))
+    switches('target', 'File', [('-f --file','File'), ('-c --content','Content')])
+    switches('mode', None, [('-F --fuzzy','Fuzzy'), ('-l --literal','Literal'), ('-r --regex','Regex')])
+    switches('case', 'smart', [('-i --ignore-case','ignore'), ('-s --case-sensitive','sensitive')])
+    switches('source', 'find', [('--git','git'), ('--lfs','lfs')])
+    ap.add_argument('--hidden', action='store_true', help='include dotfiles')
+    ap.add_argument('--no-ignore', action='store_true', help='skip git check-ignore')
+    ap.add_argument('-L', '--follow', action='store_true', help='follow directory symlinks')
+    ap.add_argument('--max-depth', type=int, help='limit directory recursion')
+    ap.add_argument('-0', '--read0', action='store_true', help='NUL-delimited paths on stdin')
+    ap.add_argument('--no-preview', action='store_true', help='start with preview off')
+    ap.add_argument('--print', action='store_true', help='print matches and exit without the UI')
+    ap.add_argument('--print0', action='store_true', help='like --print with NUL delimiters')
+    ap.add_argument('query', nargs='*')
+    opt = ap.parse_args()
+    if opt.max_depth is not None and opt.max_depth < 0:
+        ap.error('negative --max-depth')
+    opt.mode = opt.mode or ('Fuzzy' if opt.target == 'File' else 'Literal')
+    opt.query = ' '.join(opt.query)
+    return opt
+
+
+def main():
+    opt = options()
+    piped = None
+    if not sys.stdin.isatty() and not stat.S_ISCHR(os.fstat(0).st_mode):
+        data = sys.stdin.buffer.read()
+        piped = e.paths(data) if opt.read0 or b'\0' in data else os.fsdecode(data).split('\n')
+    os.chdir(os.path.expanduser(opt.dir))
+    if opt.print or opt.print0:
+        job = e.Job()
+        files = e.enumerate_files(job, opt, piped)
+        result = e.search(job, opt, files, opt.target, opt.mode, opt.query)
+        for row in result:
+            sys.stdout.buffer.write(os.fsencode(row.label()) + (b'\0' if opt.print0 else b'\n'))
+        if job.partial:
+            print('Partial:', ', '.join(sorted(job.partial)), file=sys.stderr)
+        return 0 if result else 1
+    if not sys.stdout.isatty():
+        raise ValueError('interactive terminal required (or use --print)')
+    if not sys.stdin.isatty():
+        if fcntl.fcntl(1, fcntl.F_GETFL) & os.O_ACCMODE == os.O_RDWR:
+            os.dup2(1, 0)
+        else:
+            with open('/dev/tty', 'rb', buffering=0) as tty:
+                os.dup2(tty.fileno(), 0)
+    import ui
+    return ui.run(opt, piped)
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except BrokenPipeError:
+        sys.exit(0)
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+        print('search:', exc, file=sys.stderr)
+        sys.exit(2)
