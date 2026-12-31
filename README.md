@@ -1,17 +1,35 @@
 # search
 
-在 zsh 中加载一次即可使用。脚本只在当前 Shell 定义函数，支持将结果填回命令行。
+在终端中搜索文件或文本行，把命中结果用作下一轮的搜索范围。打开 Neovim 连续阅读后，可以回到原来的结果列表。
+
+- [DESIGN.md](DESIGN.md) 说明 Scope → Target、Query、集合转换、线性历史和阅读返回。
+- [ARCHITECTURE.md](ARCHITECTURE.md) 说明模块分工、依赖选择、执行流程、性能边界和可复现的基准测试。
+
+## 安装与依赖
+
+复制整个仓库，保留 `search` 的可执行权限。没有 pip 依赖。当前验证平台为 macOS 和 zsh。
+
+| 功能 | 依赖 |
+|---|---|
+| CLI 和交互界面 | Python 3.9+，含标准库 `curses` 和 `fcntl`。交互模式需要终端 |
+| 默认文件枚举与忽略规则 | `find`、Git |
+| 模糊匹配 | `fzf`，仅使用 `--filter` |
+| 正则匹配、扫描文件内容 | ripgrep 的 `rg` |
+| 可选输入与操作 | `--lfs` 需要 Git LFS，阅读需要 Neovim，复制需要 `pbcopy`，AI 需要配置的 Agent |
+| 命令行回填 | zsh 和 `search.zsh` |
+
+在仓库目录运行以下命令。加载脚本只影响当前 zsh。如需每次启动时加载，可在 `~/.zshrc` 中用绝对路径引用 `search.zsh`。
 
 ```zsh
-source /Volumes/external/workspace/myGit/agents/tasks/macos/search-cli/search.zsh
+source ./search.zsh
 search -h
-search 'rdma ext:org'
+search 'engine ext:py'
 search -d ~/MyWiki -c '"receive CNP" !test'
 search -c -r 'timeout|retry'
 find . -type f -size +10M -print0 | search -0
 ```
 
-也可直接执行 `./search`。独立运行时 `!` 输出转义后的参数。使用 `--print` 或 `--print0` 可跳过界面。命中、无结果、错误分别返回 0、1、2。
+也可从仓库目录直接执行 `./search`。独立运行时 `!` 输出转义后的参数。使用 `--print` 或 `--print0` 可跳过界面，分别以换行或 NUL 分隔结果。打印模式下命中、无结果、错误分别返回 0、1、2。结果被截断时还会向 stderr 输出 `Partial`。
 
 ## 试一次连续搜索
 
@@ -61,9 +79,7 @@ NOT 优先于 AND，AND 优先于 OR。只在 File 模式解析属性条件。Re
 - Content 使用 rg 扫描文本，跳过超过 10 MiB 的文件和超过 4 KiB 的行。Literal 和 Regex 上限 10,000 行，Fuzzy 最多取 100,000 行候选。每次扫描最多保留 32 MiB 行文本，实际进程内存还包括路径、历史和工具开销。状态栏出现 Partial 时，后续操作只能使用已取得的结果。
 - 界面由 Python 标准库 curses 绘制，fzf 在非交互模式匹配。搜索任务只在当前会话内运行，离开后不保留缓存或历史。Command 行显示主要执行命令，批量路径缩写为 `<File Set>`。
 
-## 外部工具
-
-依赖 Python 3.9+、find、Git、rg、fzf。使用 LFS、复制、阅读和 AI 时分别需要 git-lfs、pbcopy、Neovim 和指定 Agent。无需 pip 包。
+## 配置阅读器与 Agent
 
 - `SEARCH_NVIM` 指定阅读命令。缺省优先使用 `~/usr/nvim/bin/nvim`，再尝试 PATH 中的 nvim。`read.lua` 仅加载在本次阅读进程，`q` 正常退出，不强制丢弃修改。
 - `SEARCH_AGENT` 缺省为 `codex`。按 `a` 后，结果存放在临时文件中，子进程环境变量 `SEARCH_CONTEXT` 指向该文件。可以告诉 Agent「读取 $SEARCH_CONTEXT 指向的文件，再分析这些结果」。工具不自动发送问题。若启动器接受文件路径参数，可在配置中用 `{file}` 作为路径占位符。Agent 进程退出后清理文件。
