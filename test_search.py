@@ -157,11 +157,43 @@ class SearchTest(unittest.TestCase):
         t.press(b'\x1bq')
         self.assertNotIn(b'Traceback', t.output)
 
+    def test_selection_modes(self):
+        t = self.terminal(SEARCH, '--no-preview', 'name:note')
+        t.press(b's.org')
+        self.assertIn(b'NORMAL', t.press(b'\x1b'))
+        self.assertIn(b'INSERT', t.press(b'i'))
+        t.press(b'\x1b!')
+        self.assertIn(b'rdma notes.org', t.output.split(b'\x1b[?1049l')[-1])
+
+    def test_selection_toggle_and_escape(self):
+        t = self.terminal(SEARCH, '--no-preview', 'ext:org')
+        t.press(b'\x1b')
+        t.press(b'sks')
+        self.assertIn(b'lines in 2 files', t.press(b'c'))
+        self.assertIn(b'NORMAL', t.press(b'\x1b'))
+        self.assertIn(b'\x1b[?1049l', t.press(b'\x1b'))
+
+    def test_select_all_and_quick_help(self):
+        t = self.terminal(SEARCH, '--no-preview', 'ext:org')
+        t.press(b'\x1bsS')
+        out = t.press(b'gh')
+        self.assertIn(b'2 selected', out)
+        self.assertIn(b'convert to lines', out)
+        self.assertIn(b'NORMAL', t.press(b'q'))
+        t.press(b'S')
+        self.assertIn(b'0 selected', t.press(b'gh'))
+        t.press(b'\x1b')
+        t.press(b's')
+        self.assertIn(b'lines in 1 file', t.press(b'c'))
+        self.assertIn(b'convert to files', t.press(b'\x1bgh'))
+        t.press(b'qq')
+        self.assertNotIn(b'Traceback', t.output)
+
     def test_interaction(self):
         t = self.terminal(SEARCH, '--no-preview', 'ext:org')
         self.assertIn(b'2 files', t.output)
-        t.press(b'\t')
         self.assertIn(b'NORMAL', t.press(b'\x1b'))
+        t.press(b's')
         self.assertIn(b'Content', t.press(b'c'))
         self.assertIn(b'lines in 1 file', t.output)
         t.press(b'\x1b')

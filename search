@@ -23,11 +23,13 @@ query:
   spaces or operators. Use -- before a query starting with a dash.
 
 keys:
-  Esc normal   i insert   Ctrl-R mode    j/k or Ctrl-J/K move   gg/G first/last
-  Tab select   / refine   c convert      H/L back/forward       R refresh root
+  Esc normal   i insert   Esc or q quit in Normal   Ctrl-R match mode
+  j/k or Ctrl-J/K move   gg/G first/last
+  s toggle selection and advance   S select all / clear all
+  / refine     c convert   H/L back/forward   R refresh root
   Enter read   ]q/[q next/previous in Neovim   q resume from Neovim
-  p preview    Ctrl-N/P scroll preview   y copy   ! shell   a agent   q quit
-  ? help       Ctrl-C quit               Ctrl-U clear input
+  p preview    Ctrl-N/P scroll preview   y copy   ! shell   a agent
+  gh quick reference   ? help    Ctrl-C quit    Ctrl-U clear input
 
 limits:
   Content skips files >10 MiB and lines >4 KiB. Up to 10,000 hits or 32 MiB.

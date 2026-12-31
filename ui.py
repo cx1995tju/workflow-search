@@ -225,14 +225,15 @@ class UI:
         if self.help:
             self.help = False
             return True
+        if not self.insert and k in ('q', '\x1b'):
+            return False
         if k == '\x1b':
             self.queued = None
             self.insert = self.go = False
-        elif not self.insert and k == 'q':
-            return False
-        elif not self.insert and k == '?':
-            self.help = True
+        elif not self.insert and (k == '?' or (self.go and k == 'h')):
+            self.help = 'quick' if k == 'h' else 'full'
         elif not self.insert and k == 'i':
+            self.queued = None
             self.insert = True
             self.caret = len(s.query)
         elif not self.insert and k == 'p':
@@ -253,10 +254,10 @@ class UI:
             self.move(s.pos - 1)
         elif k in (c.KEY_NPAGE, c.KEY_PPAGE):
             self.move(s.pos + (1 if k == c.KEY_NPAGE else -1) * max(1, self.win.getmaxyx()[0]-7))
-        elif self.insert and k not in ('\r', c.KEY_ENTER, '\t'):
+        elif self.insert and k not in ('\r', c.KEY_ENTER):
             self.input(k)
         elif self.pending or self.deadline is not None:
-            if k in ('\r', c.KEY_ENTER, '\t', '/', 'c', 'H', 'L'):
+            if k in ('\r', c.KEY_ENTER, 's', 'S', '/', 'c', 'H', 'L'):
                 self.queued = k
         elif k in ('H', 'L'):
             self.navigate(-1 if k == 'H' else 1)
@@ -265,9 +266,14 @@ class UI:
         elif k == 'G' or (self.go and k == 'g'):
             self.move(len(s.results) - 1 if k == 'G' else 0)
         elif s.results:
-            if k == '\t':
+            if k == 's':
                 s.selected.symmetric_difference_update([s.pos])
                 self.move(s.pos + 1)
+            elif k == 'S':
+                if len(s.selected) == len(s.results):
+                    s.selected.clear()
+                else:
+                    s.selected = set(range(len(s.results)))
             elif k in ('\r', c.KEY_ENTER):
                 self.read()
             elif k == 'y':
@@ -315,12 +321,26 @@ class UI:
                     w.addstr(y, x, text, attr)
                 except c.error:
                     pass
-        if self.help:
-            for y, line in enumerate([
-                'SEARCH   /   Quick reference', '',
-                'i      Edit query          Esc       Normal mode',
+        if self.help == 'quick':
+            target = 'lines' if s.target == 'File' else 'files'
+            lines = [
+                f'SEARCH   /   {s.target} · {s.mode}   /   {len(s.selected)} selected',
+                'Mode     i edit   Esc / q quit',
+                'Move     j/k next / previous   gg/G first / last',
+                'Select   s toggle + advance    S all / none',
+                'Preview  p toggle   Ctrl-N/P scroll',
+                'Read     Enter open   ]q/[q navigate   q resume',
+                f'Scope    / refine   c convert to {target}   H/L history',
+                'Actions  y copy   ! shell   a agent',
+                'Any key closes help. Use ? for details.',
+            ]
+        elif self.help:
+            lines = [
+                'SEARCH   /   Key bindings and query syntax', '',
+                'i      Edit query          Esc       Normal / quit',
                 'j/k    Next / previous     gg/G      First / last',
-                'Tab    Toggle selection    Ctrl-R    Change match mode',
+                's      Toggle and advance  S         Select all / clear all',
+                'gh     Quick reference     Ctrl-R    Change match mode',
                 '/      Refine results      c         Files ↔ lines',
                 'H/L    Back / forward      R         Refresh from root',
                 'p      Toggle preview      Ctrl-N/P  Scroll preview',
@@ -329,7 +349,10 @@ class UI:
                 'q      Quit                Ctrl-U    Clear input', '',
                 'space  AND    |  OR    !  NOT    "..."  Phrase',
                 'name:  path:  ext:  type:f/d/l  size:>10M  mtime:<7d  atime:<2h',
-                'Regex mode uses the entire query. Any key closes help.']):
+                'Regex mode uses the entire query. Any key closes help.',
+            ]
+        if self.help:
+            for y, line in enumerate(lines):
                 put(y, 1, line, c.A_BOLD if not y else 0)
             w.refresh()
             return
@@ -389,7 +412,7 @@ class UI:
             put(6, 2, 'No matches', c.A_DIM)
         if s.partial:
             status = 'Partial (' + ', '.join(s.partial) + ')   ' + status
-        status += f'   {len(s.selected)} selected   History {self.index+1}/{len(self.history)}   ? help'
+        status += f'   {len(s.selected)} selected   History {self.index+1}/{len(self.history)}   gh quick   ? help'
         if self.pending or self.deadline is not None:
             status = 'Searching…'
         put(h-1, 0, s.error or self.message or status, c.A_REVERSE)
